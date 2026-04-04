@@ -1,12 +1,15 @@
--- FUNCTION: Calculate total expenses for a user in a specific month
-CREATE OR REPLACE FUNCTION get_total_expense(p_user_id INT, p_month INT, p_year INT)
+DROP FUNCTION IF EXISTS get_total_expense(INT, INT, INT);
+DROP PROCEDURE IF EXISTS add_expense(INT, INT, DECIMAL, DATE, TEXT);
+
+-- FUNCTION: Calculate total expenses for an account in a specific month
+CREATE OR REPLACE FUNCTION get_total_expense(p_account_id INT, p_month INT, p_year INT)
 RETURNS DECIMAL AS $$
 DECLARE
     total DECIMAL;
 BEGIN
     SELECT COALESCE(SUM(amount), 0) INTO total
     FROM Expenses
-    WHERE user_id = p_user_id 
+    WHERE account_id = p_account_id 
       AND EXTRACT(MONTH FROM expense_date) = p_month 
       AND EXTRACT(YEAR FROM expense_date) = p_year;
     
@@ -16,7 +19,7 @@ $$ LANGUAGE plpgsql;
 
 -- PROCEDURE: Securely add a new expense
 CREATE OR REPLACE PROCEDURE add_expense(
-    p_user_id INT,
+    p_account_id INT,
     p_category_id INT,
     p_amount DECIMAL,
     p_date DATE,
@@ -25,8 +28,8 @@ CREATE OR REPLACE PROCEDURE add_expense(
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    INSERT INTO Expenses (user_id, category_id, amount, expense_date, description)
-    VALUES (p_user_id, p_category_id, p_amount, p_date, p_desc);
+    INSERT INTO Expenses (account_id, category_id, amount, expense_date, description)
+    VALUES (p_account_id, p_category_id, p_amount, p_date, p_desc);
 END;
 $$;
 
@@ -44,18 +47,18 @@ BEGIN
 
     -- Find the budget for this month
     SELECT amount INTO v_budget FROM Budget 
-    WHERE user_id = NEW.user_id AND budget_month = v_month AND budget_year = v_year;
+    WHERE account_id = NEW.account_id AND budget_month = v_month AND budget_year = v_year;
 
     IF v_budget IS NOT NULL THEN
         -- Evaluate total including the newly inserted row
-        SELECT get_total_expense(NEW.user_id, v_month, v_year) INTO v_total_expense;
+        SELECT get_total_expense(NEW.account_id, v_month, v_year) INTO v_total_expense;
 
         IF v_total_expense > v_budget THEN
-            INSERT INTO Alerts (user_id, alert_type, message)
-            VALUES (NEW.user_id, 'EXCEEDED', 'Budget exceeded');
+            INSERT INTO Alerts (account_id, alert_type, message)
+            VALUES (NEW.account_id, 'EXCEEDED', 'Budget exceeded');
         ELSIF v_total_expense >= 0.8 * v_budget THEN
-            INSERT INTO Alerts (user_id, alert_type, message)
-            VALUES (NEW.user_id, 'WARNING', 'You have used 80% of your budget');
+            INSERT INTO Alerts (account_id, alert_type, message)
+            VALUES (NEW.account_id, 'WARNING', 'You have used 80% of your budget');
         END IF;
     END IF;
 

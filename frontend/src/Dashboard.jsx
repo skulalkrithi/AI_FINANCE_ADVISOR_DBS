@@ -7,8 +7,9 @@ import {
     XAxis, YAxis, ResponsiveContainer 
 } from 'recharts';
 
-function Dashboard({ refreshTrigger, selectedMonth, selectedYear }) {
+function Dashboard({ refreshTrigger, selectedMonth, selectedYear, accountId }) {
   const [summary, setSummary] = useState(null);
+  const [taxInfo, setTaxInfo] = useState(null);
   const [categorySpending, setCategorySpending] = useState([]);
   const [monthlyTrend, setMonthlyTrend] = useState([]);
   const [incExpTrend, setIncExpTrend] = useState([]);
@@ -19,33 +20,40 @@ function Dashboard({ refreshTrigger, selectedMonth, selectedYear }) {
 
   useEffect(() => {
     const fetchDashboardData = async () => {
+      if (!accountId) return;
       setLoading(true);
       setError('');
       try {
-        const catRes = await fetch(`http://localhost:8000/api/category-spending?user_id=1&month=${selectedMonth}&year=${selectedYear}`);
+        const catRes = await fetch(`http://localhost:8000/api/category-spending/?account_id=${accountId}&month=${selectedMonth}&year=${selectedYear}`);
         const catData = await catRes.json();
         if (catData.spending) setCategorySpending(catData.spending.map(item => ({ name: item.name, value: parseFloat(item.value) })));
 
-        const trendRes = await fetch(`http://localhost:8000/api/spending-trend?user_id=1&year=${selectedYear}`);
+        const trendRes = await fetch(`http://localhost:8000/api/spending-trend/?account_id=${accountId}&year=${selectedYear}`);
         const trendData = await trendRes.json();
         if (trendData.trend) setMonthlyTrend(trendData.trend.map(t => ({ month: new Date(0, t.month - 1).toLocaleString('default', { month: 'short' }), total: t.total, predicted: t.total + (t.total * 0.1) })));
 
-        const ieRes = await fetch(`http://localhost:8000/api/income-expense-trend?user_id=1`);
+        const ieRes = await fetch(`http://localhost:8000/api/income-expense-trend/?account_id=${accountId}`);
         const ieData = await ieRes.json();
         if (ieData.trend) setIncExpTrend(ieData.trend);
 
-        const [basicRes, advRes] = await Promise.all([
-          fetch(`http://localhost:8000/api/dashboard-summary?user_id=1&month=${selectedMonth}&year=${selectedYear}`),
-          fetch(`http://localhost:8000/api/advanced-analytics?user_id=1&month=${selectedMonth}&year=${selectedYear}`)
+        const [basicRes, advRes, taxRes] = await Promise.all([
+          fetch(`http://localhost:8000/api/dashboard-summary/?account_id=${accountId}&month=${selectedMonth}&year=${selectedYear}`),
+          fetch(`http://localhost:8000/api/advanced-analytics/?account_id=${accountId}&month=${selectedMonth}&year=${selectedYear}`),
+          fetch(`http://localhost:8000/api/tax-info/?account_id=${accountId}&month=${selectedMonth}&year=${selectedYear}`)
         ]);
 
         const basicData = await basicRes.json();
         const advData = await advRes.json();
+        const taxData = await taxRes.json();
 
         if (advData.status === 'success') {
             setSummary({ ...basicData, ...advData.data });
         } else {
             setError(advData.message || 'Failure loading data.');
+        }
+
+        if (taxData.status === 'success') {
+            setTaxInfo(taxData);
         }
 
       } catch (err) {
@@ -56,14 +64,15 @@ function Dashboard({ refreshTrigger, selectedMonth, selectedYear }) {
     };
 
     fetchDashboardData();
-  }, [refreshTrigger, selectedMonth, selectedYear]);
+  }, [refreshTrigger, selectedMonth, selectedYear, accountId]);
 
   if (loading && !summary) return <div style={{ color: 'var(--text-main)', padding: '20px' }}>Loading Analytical Engines...</div>;
   if (error) return <div style={{ color: 'var(--accent-red)', padding: '20px' }}>System Error: {error}</div>;
   if (!summary) return null;
 
   // KPIs
-  const savings = summary.total_income - summary.total_expense;
+  const taxDue = taxInfo ? taxInfo.tax_due : 0;
+  const savings = summary.total_income - summary.total_expense - taxDue;
   const isAllTime = selectedMonth === 'all';
   const budgetUsagePercent = summary.monthly_budget > 0 ? Math.min((summary.total_expense / summary.monthly_budget) * 100, 100).toFixed(1) : 0;
   const isBudgetExceeded = summary.total_expense > summary.monthly_budget && summary.monthly_budget > 0;
@@ -89,15 +98,15 @@ function Dashboard({ refreshTrigger, selectedMonth, selectedYear }) {
     const y = cy + radius * Math.sin(-midAngle * RADIAN);
     if (percent < 0.05) return null;
     return (
-      <text x={x} y={y} fill="var(--text-muted)" fontSize={10} textAnchor={x > cx ? 'start' : 'end'} dominantBaseline="central">{name} {(percent * 100).toFixed(0)}%</text>
+      <text x={x} y={y} fill="#fff" fontSize={10} textAnchor={x > cx ? 'start' : 'end'} dominantBaseline="central">{name} {(percent * 100).toFixed(0)}%</text>
     );
   };
 
   return (
     <div style={{ height: 'calc(100vh - 80px)', display: 'flex', flexDirection: 'column', gap: '15px', overflowY: 'auto' }}>
       
-      {/* ROW 1: Massive 6-Col KPI Matrix */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: '15px', height: '110px', flexShrink: 0 }}>
+      {/* ROW 1: Massive 7-Col KPI Matrix */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '15px', height: '110px', flexShrink: 0 }}>
         
         <div className="glass-card" style={cardStyle}>
             <span style={titleStyle}>Total Income</span>
@@ -116,10 +125,18 @@ function Dashboard({ refreshTrigger, selectedMonth, selectedYear }) {
         </div>
 
         <div className="glass-card" style={cardStyle}>
-            <span style={titleStyle}>Net Savings</span>
-            <span style={{ ...valStyle, color: savings >= 0 ? 'var(--accent-blue)' : 'var(--accent-red)' }}>₹{savings.toFixed(0)}</span>
+            <span style={{...titleStyle, color: 'var(--accent-red)'}}>Tax Liability</span>
+            <span style={{ ...valStyle, color: 'var(--accent-red)' }}>₹{taxDue.toFixed(0)}</span>
+            <div style={{ width: '100%', height: '4px', backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: '2px', marginTop: 'auto', zIndex: 2 }}>
+                <div style={{ height: '100%', backgroundColor: taxDue > 0 ? 'var(--accent-red)' : 'var(--accent-green)', borderRadius: '2px', width: `100%` }}></div>
+            </div>
+        </div>
+
+        <div className="glass-card" style={cardStyle}>
+            <span style={{...titleStyle, color: 'var(--accent-cyan)'}}>Net Savings</span>
+            <span style={{ ...valStyle, color: savings >= 0 ? 'var(--accent-cyan)' : 'var(--accent-red)' }}>₹{savings.toFixed(0)}</span>
             <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: '40px', opacity: 0.2, zIndex: 1 }}>
-                <ResponsiveContainer width="100%" height="100%"><BarChart data={dummySparkData}><Bar dataKey="v" fill="var(--accent-blue)" /></BarChart></ResponsiveContainer>
+                <ResponsiveContainer width="100%" height="100%"><BarChart data={dummySparkData}><Bar dataKey="v" fill="var(--accent-cyan)" /></BarChart></ResponsiveContainer>
             </div>
         </div>
 
@@ -161,7 +178,7 @@ function Dashboard({ refreshTrigger, selectedMonth, selectedYear }) {
                 {categorySpending.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
-                    <Pie data={categorySpending} cx="50%" cy="50%" innerRadius="40%" outerRadius="65%" paddingAngle={2} dataKey="value" stroke="none" label={renderLabel} labelLine={false}>
+                    <Pie data={categorySpending} cx="50%" cy="50%" innerRadius="40%" outerRadius="65%" paddingAngle={0} dataKey="value" stroke="none" label={renderLabel} labelLine={false}>
                         {categorySpending.map((entry, index) => <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />)}
                     </Pie>
                     <Tooltip contentStyle={{ backgroundColor: 'var(--bg-dark)', borderColor: 'var(--border-light)', fontSize: '11px' }} formatter={(val) => `₹${val}`} />
@@ -172,7 +189,7 @@ function Dashboard({ refreshTrigger, selectedMonth, selectedYear }) {
         </div>
 
         <div className="glass-card" style={{ padding: '15px', display: 'flex', flexDirection: 'column' }}>
-            <span style={{ ...titleStyle, marginBottom: '5px' }}>Income vs Expense </span>
+            <span style={{ ...titleStyle, marginBottom: '5px' }}>Income vs Expense</span>
             <div style={{ flex: 1, minHeight: 0 }}>
                 {incExpTrend.length > 0 ? (
                 <ResponsiveContainer width="100%" height="100%">
@@ -205,7 +222,7 @@ function Dashboard({ refreshTrigger, selectedMonth, selectedYear }) {
         </div>
 
         <div className="glass-card" style={{ padding: '15px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-            <span style={{ ...titleStyle, width: '100%', marginBottom: '5px' }}>Budget Gauge</span>
+            <span style={{ ...titleStyle, width: '100%', marginBottom: '5px' }}>Budget Progress Gauge</span>
             <div style={{ width: '100%', flex: 1, position: 'relative', marginTop: '-10px' }}>
                 <ResponsiveContainer width="100%" height="100%">
                     <PieChart>

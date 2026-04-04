@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 
-function AlertsPage() {
+function AlertsPage({ accountId }) {
     const [alerts, setAlerts] = useState([]);
 
     useEffect(() => {
         const fetchAlerts = async () => {
+            if (!accountId) return;
             try {
-                const res = await fetch('http://localhost:8000/api/alerts-history?user_id=1');
+                const res = await fetch(`http://localhost:8000/api/alerts-history?account_id=${accountId}`);
                 const data = await res.json();
                 if (data.alerts) setAlerts(data.alerts);
             } catch (err) {
@@ -14,7 +15,7 @@ function AlertsPage() {
             }
         };
         fetchAlerts();
-    }, []);
+    }, [accountId]);
 
     const thStyle = { padding: '10px 15px', color: 'var(--text-muted)', position: 'sticky', top: 0, backgroundColor: 'var(--card-dark)', zIndex: 1, borderBottom: '1px solid rgba(255,255,255,0.1)' };
     const tdStyle = { padding: '12px 15px', color: 'var(--text-main)' };
